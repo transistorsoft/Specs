@@ -1,0 +1,15 @@
+# frozen_string_literal: true
+
+# Tooling for the static CDN (see README.md, "CDN"). Lives under .cdn/ because CocoaPods
+# reads every non-hidden folder at this repo's root as a pod.
+source 'https://rubygems.org'
+
+# cocoapods-core does the podspec → JSON conversion and the shard hashing; the full gem
+# gives `pod` for the end-to-end smoke test. Keep it on the release customers use.
+gem 'cocoapods', '1.16.2'
+
+group :test do
+  gem 'minitest', '~> 5.25'
+  gem 'rake', '~> 13.0'
+  gem 'webrick', '~> 1.9'
+end

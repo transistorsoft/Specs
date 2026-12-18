@@ -1,0 +1,110 @@
+# Builds the CocoaPods CDN (https://specs.transistorsoft.com/) from this repo's podspecs and
+# deploys it to GitHub Pages. The git repo stays the source of truth: `pod repo push` commits a
+# podspec to master as before, and this workflow republishes the whole CDN from it.
+# See README.md, "CDN".
+
+name: CDN
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - '*/*/*.podspec'
+      - '*/*/*.podspec.json'
+      - '.cdn/**'
+      - '.github/workflows/cdn.yml'
+  pull_request:
+    paths:
+      - '*/*/*.podspec'
+      - '*/*/*.podspec.json'
+      - '.cdn/**'
+      - '.github/workflows/cdn.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cdn-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .cdn
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+          working-directory: .cdn
+
+      - name: Generate the CDN
+        run: bundle exec ruby build.rb --out "$RUNNER_TEMP/site"
+
+      - name: Test the generator
+        run: bundle exec rake test
+
+      - name: Validate the generated site with CocoaPods' CDN client
+        run: bundle exec ruby verify.rb --site "$RUNNER_TEMP/site"
+
+      - name: Upload the Pages artifact
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  smoke:
+    name: Smoke test the deployed CDN
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .cdn
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+          working-directory: .cdn
+
+      - name: curl, pod repo add-cdn, pod repo update, pod install
+        env:
+          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
+        run: bundle exec ./smoke-test.sh "$PAGE_URL" TSLocationManager
