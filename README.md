@@ -10,7 +10,7 @@ Apps that build with Swift Package Manager don't need this repo.
 Add both sources at the top of your `Podfile`. Keep the CocoaPods CDN: your app's other pods still come from it.
 
 ```ruby
-source 'https://github.com/transistorsoft/Specs.git'
+source 'https://specs.transistorsoft.com/'
 source 'https://cdn.cocoapods.org/'
 ```
 
@@ -18,13 +18,54 @@ Then run `pod update TSLocationManager` once.
 
 If you added a `pod 'TSLocationManager', :podspec => '…'` line earlier, remove it: it pins that one version.
 
+`https://specs.transistorsoft.com/` is a CocoaPods CDN, like trunk's: `pod` downloads only the index files and
+podspecs it needs, over HTTPS, instead of cloning a git repo.
+
+### The git URL still works
+
+`source 'https://github.com/transistorsoft/Specs.git'` serves the same podspecs and will keep working. You don't
+have to change it. The CDN is faster on CI and on fresh machines (no clone), and it never reports
+"out-of-date source repos": `pod` checks it for new versions on `pod install --repo-update` or `pod repo update`,
+as it does trunk.
+
+### Moving from the git URL to the CDN
+
+1. In your `Podfile`, replace `source 'https://github.com/transistorsoft/Specs.git'` with
+   `source 'https://specs.transistorsoft.com/'`. Keep `source 'https://cdn.cocoapods.org/'`. List the git URL and
+   the CDN together only if you have to: `pod` then sees every version twice and prints "Found multiple
+   specifications".
+2. Run `pod update TSLocationManager TSBackgroundFetch`.
+
+`pod install` alone keeps working, but a `Podfile.lock` remembers where each pod came from, so it keeps taking
+those two pods from the git URL until you update them. After the update, `Podfile.lock` lists them under
+`https://specs.transistorsoft.com/` in `SPEC REPOS`, and their `SPEC CHECKSUMS` change: the CDN serves the same
+podspec as JSON. Commit the new `Podfile.lock`.
+
 ## Expo
 
 With `expo-build-properties`, add this entry to `ios.extraPods` in your app config, then run `npx expo prebuild`:
 
 ```json
-{ "name": "TSLocationManager", "source": "https://github.com/transistorsoft/Specs.git" }
+{ "name": "TSLocationManager", "source": "https://specs.transistorsoft.com/" }
 ```
+
+The git URL, `https://github.com/transistorsoft/Specs.git`, works here too.
+
+## Troubleshooting
+
+- **`None of your spec sources contain a spec satisfying the dependency: TSLocationManager (~> 4.x.0)`.**
+  The source line is missing, or your copy of its index predates the release. Run `pod repo update`, or
+  `pod install --repo-update`.
+- **`Unable to find a specification for TSBackgroundFetch` (or another pod).** The `Podfile` has a `source`
+  line but not `source 'https://cdn.cocoapods.org/'`. With any `source` line, `pod` stops adding trunk by itself.
+- **`[!] Found multiple specifications for TSBackgroundFetch (4.2.1)`.** A warning, not an error: trunk and this
+  repo both have TSBackgroundFetch 4.2.1, with the same content. `pod` takes it from whichever source is listed
+  first.
+- **`CocoaPods could not find compatible versions for pod "TSLocationManager"` right after switching sources.**
+  `Podfile.lock` pins the old version: run `pod update TSLocationManager`.
+- **`pod repo list` shows a repo named `transistorsoft-1`.** Both the git URL and the CDN were added on this
+  machine; `pod` names them `transistorsoft` and `transistorsoft-1`. It's harmless. Remove the one you no longer
+  use with `pod repo remove <name>`.
 
 ## Contact
 
